@@ -218,3 +218,29 @@ def test_standalone_web_studio_and_router_endpoints_serve_cleanly() -> None:
     )
     assert ct.status_code == 200
     assert ct.json()["status"] == "REJECTED"
+
+
+def test_optional_llm_synthesis_accepts_grounded_and_rejects_fabricated_numbers() -> None:
+    grounded_engine = HybridKnowledgeEngine(
+        llm_synth=lambda q, chunks: (
+            "Hybrid retrieval merges Okapi BM25 and vector rankings with RRF k=60 [arch_hybrid_rag_rrf].",
+            "gemini",
+            "gemini-flash-lite-latest",
+        )
+    )
+    ok_res = grounded_engine.query("Reciprocal Rank Fusion k=60", top_k=3, use_llm=True)
+    assert ok_res.synthesis_mode == "LIVE_GEMINI_GROUNDED"
+    assert ok_res.provider_used == "gemini"
+    assert "k=60" in ok_res.answer
+
+    hallucinating_engine = HybridKnowledgeEngine(
+        llm_synth=lambda q, chunks: (
+            "Hybrid retrieval boosts accuracy by 99.7% across enterprise corpora.",
+            "gemini",
+            "gemini-flash-lite-latest",
+        )
+    )
+    blocked_res = hallucinating_engine.query("Reciprocal Rank Fusion k=60", top_k=3, use_llm=True)
+    assert blocked_res.synthesis_mode == "FALLBACK_EXTRACTIVE_UNGROUNDED_LLM"
+    assert blocked_res.provider_used is None
+    assert "99.7%" not in blocked_res.answer

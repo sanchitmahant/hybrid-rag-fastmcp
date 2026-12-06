@@ -1,11 +1,14 @@
 """Hybrid Okapi BM25 + Character-Trigram TF-IDF Cosine Retriever with RRF (k=60)."""
 from __future__ import annotations
 
+import json
 import math
+import os
 import re
 import time
+import urllib.request
 from collections import Counter
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from .contracts import DocumentChunk, RagQueryResponse
 from .corpus import DEFAULT_CORPUS
@@ -242,12 +245,83 @@ def compute_faithfulness(answer: str, chunks: List[DocumentChunk]) -> float:
     return round(grounded / len(answer_tokens), 4)
 
 
+def _has_only_grounded_numbers(answer: str, chunks: List[DocumentChunk]) -> bool:
+    """Reject LLM answers containing numeric claims absent from retrieved evidence."""
+    ans_nums = set(re.findall(r"\b\d+(?:\.\d+)?\b", answer))
+    if not ans_nums:
+        return True
+    evidence = " ".join(f"{c.id} {c.content}" for c in chunks)
+    ev_nums = set(re.findall(r"\b\d+(?:\.\d+)?\b", evidence))
+    return ans_nums.issubset(ev_nums)
+
+
+def _default_free_llm_synth(prompt: str, chunks: List[DocumentChunk]) -> Tuple[str, str, str]:
+    """Call Gemini primary or Groq failover using stdlib urllib with strict timeouts."""
+    evidence_lines = "\n".join(f"[{c.id}] {c.content}" for c in chunks)
+    sys_msg = (
+        "Answer in 2 concise sentences using ONLY facts and numbers in the retrieved evidence. "
+        "Cite source IDs in square brackets. Never invent metrics."
+    )
+    user_msg = f"Question: {prompt}\n\nRetrieved Evidence:\n{evidence_lines}"
+
+    gem_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if gem_key:
+        model = "gemini-flash-lite-latest"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={gem_key}"
+        payload = json.dumps({
+            "systemInstruction": {"parts": [{"text": sys_msg}]},
+            "contents": [{"parts": [{"text": user_msg}]}],
+            "generationConfig": {"maxOutputTokens": 180, "temperature": 0.1},
+        }).encode("utf-8")
+        try:
+            req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+            with urllib.request.urlopen(req, timeout=6.0) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                text = "".join(p.get("text", "") for p in parts).strip()
+                if text:
+                    return text, "gemini", model
+        except Exception:
+            pass
+
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    if groq_key:
+        model = "openai/gpt-oss-20b"
+        payload = json.dumps({
+            "model": model,
+            "messages": [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_msg}],
+            "max_tokens": 180,
+            "temperature": 0.1,
+        }).encode("utf-8")
+        try:
+            req = urllib.request.Request(
+                "https://api.groq.com/openai/v1/chat/completions",
+                data=payload,
+                headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json", "User-Agent": "HybridRagFastMCP/1.0"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=6.0) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                text = str(data["choices"][0]["message"].get("content") or "").strip()
+                if text:
+                    return text, "groq", model
+        except Exception:
+            pass
+
+    raise RuntimeError("NO_LIVE_LLM_SYNTHESIS")
+
+
 class HybridKnowledgeEngine:
     """Hybrid BM25 + Subword Cosine RRF knowledge engine with fail-closed abstention."""
 
-    def __init__(self, corpus: Optional[List[Dict[str, str]]] = None) -> None:
+    def __init__(
+        self,
+        corpus: Optional[List[Dict[str, str]]] = None,
+        llm_synth: Optional[Callable[[str, List[DocumentChunk]], Tuple[str, str, str]]] = None,
+    ) -> None:
         self.index = HybridIndex()
         self.index.add_documents(corpus if corpus is not None else DEFAULT_CORPUS)
+        self._llm_synth = llm_synth or _default_free_llm_synth
 
     def ingest_document(self, doc_id: str, title: str, content: str, source: str = "runtime_ingest") -> int:
         windows = chunk_text(f"{title}. {content}")
@@ -258,10 +332,9 @@ class HybridKnowledgeEngine:
         self.index.add_documents(docs)
         return len(docs)
 
-    def query(self, prompt: str, top_k: int = 3, min_cosine: float = 0.15) -> RagQueryResponse:
+    def query(self, prompt: str, top_k: int = 3, min_cosine: float = 0.15, use_llm: bool = False) -> RagQueryResponse:
         t0 = time.perf_counter()
         chunks, abstained = self.index.search(prompt, top_k=top_k, min_cosine=min_cosine)
-        latency = round((time.perf_counter() - t0) * 1000.0, 3)
         if abstained or not chunks:
             return RagQueryResponse(
                 answer="NO_GROUNDED_MATCH: Query fell below retrieval grounding floor.",
@@ -269,17 +342,40 @@ class HybridKnowledgeEngine:
                 retrieved_chunks=[],
                 abstained=True,
                 faithfulness_score=0.0,
-                latency_ms=latency,
+                latency_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                synthesis_mode="FAIL_CLOSED_ABSTAINED",
             )
 
         citations = [c.id for c in chunks]
-        synthesis = " ".join(c.content for c in chunks)
-        faithfulness = compute_faithfulness(synthesis, chunks)
+        extractive = " ".join(c.content for c in chunks)
+        answer = extractive
+        synthesis_mode = "DETERMINISTIC_EXTRACTIVE"
+        provider_used: Optional[str] = None
+        model_used: Optional[str] = None
+
+        if use_llm:
+            try:
+                candidate, prov, model = self._llm_synth(prompt, chunks)
+                cand_faith = compute_faithfulness(candidate, chunks)
+                if cand_faith >= 0.45 and _has_only_grounded_numbers(candidate, chunks):
+                    answer = candidate
+                    synthesis_mode = f"LIVE_{prov.upper()}_GROUNDED"
+                    provider_used = prov
+                    model_used = model
+                else:
+                    synthesis_mode = "FALLBACK_EXTRACTIVE_UNGROUNDED_LLM"
+            except Exception:
+                synthesis_mode = "DETERMINISTIC_EXTRACTIVE_NO_KEY"
+
+        faithfulness = compute_faithfulness(answer, chunks)
         return RagQueryResponse(
-            answer=synthesis,
+            answer=answer,
             citations=citations,
             retrieved_chunks=chunks,
             abstained=False,
             faithfulness_score=faithfulness,
-            latency_ms=latency,
+            latency_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+            synthesis_mode=synthesis_mode,
+            provider_used=provider_used,
+            model_used=model_used,
         )

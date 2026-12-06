@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any, AsyncGenerator, Dict
 from fastapi import FastAPI
@@ -58,12 +59,19 @@ def web_common_js() -> FileResponse:
 
 @app.get("/health")
 def health() -> Dict[str, Any]:
-    return {"status": "ok", "indexed_chunks": len(rag_engine.index._docs)}
+    return {
+        "status": "ok",
+        "indexed_chunks": len(rag_engine.index._docs),
+        "providers_configured": {
+            "gemini": bool(os.getenv("GEMINI_API_KEY", "").strip()),
+            "groq": bool(os.getenv("GROQ_API_KEY", "").strip()),
+        },
+    }
 
 
 @app.post("/rag/query", response_model=RagQueryResponse)
 def rag_query(req: RagQueryRequest) -> RagQueryResponse:
-    return rag_engine.query(req.query, top_k=req.top_k, min_cosine=req.min_cosine)
+    return rag_engine.query(req.query, top_k=req.top_k, min_cosine=req.min_cosine, use_llm=req.use_llm)
 
 
 @app.post("/rag/ingest")

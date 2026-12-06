@@ -26,6 +26,7 @@ class RagQueryRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=600)
     top_k: int = Field(default=3, ge=1, le=10)
     min_cosine: float = Field(default=0.15, ge=0.0, le=1.0)
+    use_llm: bool = Field(default=False)
 
 
 class RagQueryResponse(BaseModel):
@@ -35,6 +36,9 @@ class RagQueryResponse(BaseModel):
     abstained: bool = False
     faithfulness_score: float = 0.0
     latency_ms: float = 0.0
+    synthesis_mode: str = "DETERMINISTIC_EXTRACTIVE"
+    provider_used: Optional[str] = None
+    model_used: Optional[str] = None
 
 
 class FinancialOrderContract(BaseModel):

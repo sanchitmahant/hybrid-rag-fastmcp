@@ -58,6 +58,10 @@
           <label for="ragQuery">Query Indexed Engineering Corpus</label>
           <input id="ragQuery" class="input" type="text" value="How does Reciprocal Rank Fusion k=60 merge BM25 and vector scores?">
         </div>
+        <label style="display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:0.84rem;color:#cbd5e1;cursor:pointer;">
+          <input id="ragUseLlm" type="checkbox" checked style="width:auto;">
+          Synthesize concise grounded answer via live Gemini / Groq + Numeric Provenance Gate
+        </label>
         <button type="button" id="ragRunBtn" class="btn btn-primary">Execute Hybrid Retrieval</button>
         <div id="ragOut" class="result-box" aria-live="polite">Ready.</div>
       </div>
@@ -216,10 +220,12 @@
       async function runRag() {
         ragOut.textContent = 'Querying FastAPI retrieval engine...';
         try {
+          const useLlm = Boolean(document.getElementById('ragUseLlm')?.checked);
           const data = await postJson('/rag/query', {
             query: ragQuery.value.trim(),
             top_k: 3,
             min_cosine: 0.15,
+            use_llm: useLlm,
           });
           const chunks = (data.retrieved_chunks || []).map((c) => `
             <div class="trace-item">
@@ -227,9 +233,10 @@
               <div class="mono" style="text-align:right;white-space:nowrap;">BM25=${c.bm25_score ?? '-'} · vec=${c.vector_score ?? '-'} · RRF=${c.rrf_score ?? '-'}</div>
             </div>
           `).join('');
+          const modeLabel = data.provider_used ? `${data.synthesis_mode} (${data.provider_used} · ${data.model_used})` : (data.synthesis_mode || 'GROUNDED_CITATIONS');
           ragOut.innerHTML = `
             <div class="result-bar">
-              <span class="${data.abstained ? 'status-warn' : 'status-ok'}">${data.abstained ? 'ABSTAINED · NO_GROUNDED_MATCH' : 'GROUNDED_CITATIONS'}</span>
+              <span class="${data.abstained ? 'status-warn' : 'status-ok'}">${data.abstained ? 'ABSTAINED · NO_GROUNDED_MATCH' : esc(modeLabel)}</span>
               <span>faithfulness=${data.faithfulness_score ?? 0} · ${data.latency_ms ?? 0} ms</span>
             </div>
             <p>${esc(data.answer)}</p>
