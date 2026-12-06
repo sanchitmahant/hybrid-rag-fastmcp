@@ -207,9 +207,9 @@
         const rrfPct = Math.min(100, Math.round((c.score || 0) * 100));
         return `
           <div class="chunk" id="ch-${esc(c.id)}">
-            <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
-              <strong style="font-family:'JetBrains Mono',monospace;font-size:0.84rem;">${esc(c.id)}</strong>
-              <span style="font-size:0.78rem;color:var(--muted);">${esc(c.source)}</span>
+            <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;">
+              <strong style="font-family:'JetBrains Mono',monospace;font-size:0.84rem;word-break:break-word;">${esc(c.id)}</strong>
+              <span style="font-size:0.78rem;color:var(--muted);word-break:break-word;">${esc(c.source)}</span>
             </div>
             <p style="margin:6px 0 0;font-size:0.88rem;color:#27272a;">${esc(c.content)}</p>
             <div class="bars">
