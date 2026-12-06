@@ -1,6 +1,8 @@
 # Hybrid RAG, Guardrails & FastMCP Microservice
 
-<p align="center"><a href="https://sanchitkaushal.com/apps/hybrid-rag-studio/"><img src="https://img.shields.io/badge/RUN_LIVE_DEMO-Interactive_Studio-10b981?style=for-the-badge" alt="Live Demo"/></a></p>
+<p align="center"><a href="https://hybrid-rag-fastmcp.vercel.app/"><img src="https://img.shields.io/badge/RUN_LIVE_DEMO-hybrid--rag--fastmcp.vercel.app-4338ca?style=for-the-badge" alt="Live Demo"/></a></p>
+
+> Secondary Unified Workbench Studio: [sanchitkaushal.com/apps/hybrid-rag-studio/](https://sanchitkaushal.com/apps/hybrid-rag-studio/)
 
 <p align="center"><img src="./assets/demo.gif" alt="hybrid-rag-fastmcp interactive walkthrough" width="100%"/></p>
 
