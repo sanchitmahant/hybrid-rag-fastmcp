@@ -221,10 +221,15 @@ class HybridIndex:
         top_k: int = 3,
         min_cosine: float = 0.15,
         enable_reranker: bool = True,
+        retrieval_mode: str = "hybrid_rerank",
     ) -> Tuple[List[DocumentChunk], bool]:
-        """Run dual retrieval + RRF k=60 fusion + Stage-2 reranking; returns (chunks, abstained)."""
+        """Run BM25, Vector, Hybrid RRF (k=60), or Hybrid + Stage-2 Reranker; returns (chunks, abstained)."""
         if not self._docs or not query.strip():
             return [], True
+
+        effective_mode = retrieval_mode
+        if retrieval_mode == "hybrid_rerank" and not enable_reranker:
+            effective_mode = "hybrid_rrf"
 
         q_words = tokenize_words(query)
         q_subs = tokenize_subwords(query)
@@ -237,7 +242,13 @@ class HybridIndex:
         bm25_ranks = {doc_idx: rank + 1 for rank, doc_idx in enumerate(bm25_order) if bm25[doc_idx] > 0}
         vec_ranks = {doc_idx: rank + 1 for rank, doc_idx in enumerate(vec_order) if vecs[doc_idx] > 0}
 
-        active_indices = set(bm25_ranks) | set(vec_ranks)
+        if effective_mode == "bm25_only":
+            active_indices = set(bm25_ranks)
+        elif effective_mode == "vector_only":
+            active_indices = set(vec_ranks)
+        else:
+            active_indices = set(bm25_ranks) | set(vec_ranks)
+
         if not active_indices:
             return [], True
 
@@ -245,38 +256,60 @@ class HybridIndex:
         max_bm25 = max((bm25[i] for i in active_indices), default=0.0)
         q_set = set(q_words)
         max_word_overlap = max((len(q_set & set(self._word_tfs[i].keys())) for i in active_indices), default=0)
-        if max_bm25 <= 0.0 and max_vec < max(0.22, min_cosine):
-            return [], True
-        # Reject single-incidental word or trigram collision on unrelated multi-word OOD prompts
-        if len(q_set) >= 3 and max_word_overlap <= 1 and max_vec < max(0.22, min_cosine):
-            return [], True
+
+        if effective_mode == "vector_only":
+            if max_vec < max(0.22, min_cosine):
+                return [], True
+        elif effective_mode == "bm25_only":
+            if max_bm25 <= 0.0:
+                return [], True
+        else:
+            if max_bm25 <= 0.0 and max_vec < max(0.22, min_cosine):
+                return [], True
+            # Reject single-incidental word or trigram collision on unrelated multi-word OOD prompts
+            if len(q_set) >= 3 and max_word_overlap <= 1 and max_vec < max(0.22, min_cosine):
+                return [], True
 
         fused: List[Tuple[int, float]] = []
         for idx in active_indices:
-            rrf = 0.0
-            if idx in bm25_ranks:
-                rrf += 1.0 / (self.rrf_k + bm25_ranks[idx])
-            if idx in vec_ranks:
-                rrf += 1.0 / (self.rrf_k + vec_ranks[idx])
-            fused.append((idx, rrf + (vecs[idx] * 1e-4)))
+            if effective_mode == "bm25_only":
+                fused.append((idx, bm25[idx]))
+            elif effective_mode == "vector_only":
+                fused.append((idx, vecs[idx]))
+            else:
+                rrf = 0.0
+                if idx in bm25_ranks:
+                    rrf += 1.0 / (self.rrf_k + bm25_ranks[idx])
+                if idx in vec_ranks:
+                    rrf += 1.0 / (self.rrf_k + vec_ranks[idx])
+                fused.append((idx, rrf + (vecs[idx] * 1e-4)))
 
         fused.sort(key=lambda pair: pair[1], reverse=True)
         max_possible_rrf = 2.0 / (self.rrf_k + 1.0)
-        pool_limit = max(top_k * 3, 8) if enable_reranker else max(1, top_k)
+        do_rerank = effective_mode == "hybrid_rerank"
+        pool_limit = max(top_k * 3, 8) if do_rerank else max(1, top_k)
 
         candidates: List[Tuple[float, DocumentChunk]] = []
-        for idx, rrf_raw in fused[:pool_limit]:
+        for idx, raw_score in fused[:pool_limit]:
             doc = self._docs[idx]
-            norm_conf = min(1.0, rrf_raw / max_possible_rrf)
+            if effective_mode == "bm25_only":
+                norm_conf = min(1.0, raw_score / max(1.0, max_bm25))
+                rrf_out = 0.0
+            elif effective_mode == "vector_only":
+                norm_conf = min(1.0, raw_score)
+                rrf_out = 0.0
+            else:
+                norm_conf = min(1.0, raw_score / max_possible_rrf)
+                rrf_out = raw_score
             rerank_val = (
                 self._stage2_rerank_score(q_words, doc["content"], norm_conf)
-                if enable_reranker
+                if do_rerank
                 else round(norm_conf, 6)
             )
-            final_score = round(min(1.0, rerank_val if enable_reranker else norm_conf), 4)
+            final_score = round(min(1.0, rerank_val if do_rerank else norm_conf), 4)
             candidates.append(
                 (
-                    rerank_val if enable_reranker else rrf_raw,
+                    rerank_val if do_rerank else raw_score,
                     DocumentChunk(
                         id=doc["id"],
                         source=doc["source"],
@@ -284,12 +317,12 @@ class HybridIndex:
                         score=final_score,
                         bm25_score=round(bm25[idx], 4),
                         vector_score=round(vecs[idx], 4),
-                        rrf_score=round(rrf_raw, 6),
+                        rrf_score=round(rrf_out, 6),
                         rerank_score=round(rerank_val, 4),
                     ),
                 )
             )
-        if enable_reranker:
+        if do_rerank:
             candidates.sort(key=lambda pair: pair[0], reverse=True)
         results = [item[1] for item in candidates[: max(1, top_k)]]
         return results, False
@@ -401,6 +434,7 @@ class HybridKnowledgeEngine:
         top_k: int = 3,
         min_cosine: float = 0.15,
         enable_reranker: bool = True,
+        retrieval_mode: str = "hybrid_rerank",
         use_llm: bool = False,
     ) -> RagQueryResponse:
         t0 = time.perf_counter()
@@ -410,6 +444,7 @@ class HybridKnowledgeEngine:
             top_k=top_k,
             min_cosine=min_cosine,
             enable_reranker=enable_reranker,
+            retrieval_mode=retrieval_mode,
         )
         if abstained or not chunks:
             elapsed = round((time.perf_counter() - t0) * 1000.0, 3)

@@ -38,16 +38,35 @@ Query ──▶ [ Guardrail Firewall: Injection Scan + Luhn/UK-Phone PII Redacti
 
 ---
 
-## Measured Evaluation Scores (`evals/run_benchmark.py` + `evals/golden_queries.json`)
+## 4-Way Hard-Distractor Ablation Study (`evals/run_ablation.py` · `GET /eval/ablation`)
 
-Evaluated deterministically across **32 golden queries** (`22` in-domain architecture & paraphrased queries + `10` adversarial out-of-domain queries) and exposed live at `GET /eval/latest`:
+Clean synthetic tests where every pipeline hits `100%` hide retrieval trade-offs. To prove why each architectural layer exists, **`evals/hard_corpus.json` (28 overlapping engineering runbooks + scattered-keyword distractors)** and **`evals/hard_queries.json` (36 adversarial queries: exact IDs, morphological/typo variants, proximity distractors, and OOD traps)** evaluate all 4 retrieval modes on identical hardware:
+
+| Retrieval Mode | Top-1 Accuracy | Recall@3 | MRR@3 | Morphological Top-1 | Proximity Distractor Top-1 | OOD Abstention | P50 Latency |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **1. BM25-Only (Sparse Lexical)** | `80.0%` (`24/30`) | `93.3%` | `0.861` | `80.0%` (abstained on typos) | `60.0%` | `100.0%` | `0.189 ms` |
+| **2. Subword Vector-Only** | `86.7%` (`26/30`) | `100.0%` | `0.933` | `100.0%` | `60.0%` | `100.0%` | `0.251 ms` |
+| **3. Hybrid BM25 + Vector (RRF k=60)** | `86.7%` (`26/30`) | `100.0%` | `0.933` | `100.0%` | `60.0%` | `100.0%` | `0.277 ms` |
+| **4. Hybrid RRF + Stage-2 Reranker** | **`93.3%`** (`28/30`) | **`100.0%`** | **`0.967`** | **`100.0%`** | **`80.0%` (+20pp lift)** | **`100.0%`** | `0.423 ms` |
+
+### Error Analysis: What Broke & What I Learned
+
+1. **Single-Word OOD Leakage Caught by Expanding to 32 Golden Queries:** Early tests missed OOD prompts like *"Baroque harpsichord temperament intervals"* because one shared English noun (`intervals`) bypassed the cosine floor when `BM25 > 0`. Adding a multi-word single-overlap guard raised OOD abstention from `80%` -> `100%`.
+2. **Why Stage-2 Bigram Proximity Matters (`+20pp` on Distractors):** Pure RRF (`k=60`) ranked long distractor docs containing scattered keywords (*"voice ... activity ... detection"* across separate sentences) ahead of the actual DSP specification. Scoring adjacent bigram proximity + IDF coverage in Stage-2 promoted the exact technical specs cleanly for only `+0.146 ms` p50 overhead.
+3. **Remaining Observed Failure Modes (`2/30` Hard Distractors Kept Honest):** Inspecting the 2 remaining Top-1 misses in `ablation_report.json` (`sqlite journal mode` and `hedge liquidity account`) revealed that our regex tokenizer `[a-z0-9_]+` keeps snake_case tokens (`journal_mode`) fused, preventing exact bigram matches against space-separated queries (`journal mode`)—motivating dual compound+split tokenization in the next iteration.
+
+---
+
+## Baseline Golden Suite (`evals/run_benchmark.py` · `GET /eval/latest`)
+
+Evaluated deterministically across **32 golden queries** (`22` in-domain + `10` adversarial OOD) on the default knowledge base:
 
 | Stage / Check | In-Domain Top-1 | Recall@3 | MRR@3 | OOD Abstention | P50 Latency | P95 Latency |
 | --- | --- | --- | --- | --- | --- | --- |
 | **Stage-1: Okapi BM25 + 3-Gram Cosine (RRF k=60)** | **1.00** (`22/22`) | **1.00** | **1.00** | **1.00** (`10/10`) | `0.875 ms` | `3.169 ms` |
 | **Stage-2: RRF + Cross-Signal Bigram Reranker** | **1.00** (`22/22`) | **1.00** | **1.00** | **1.00** (`10/10`) | `1.420 ms` | `3.201 ms` |
 | **Numeric Provenance Gate** | Positive: `SHIP` | Neg. Trap: `HOLD_UNGROUNDED` | — | — | — | — |
-| **Automated Test Suite (`pytest`)** | **11 / 11 passing** | Covers ingestion, SSE stream, PII firewall, reranker disambiguation, FastMCP & REST | — | — | `4.91s` total | — |
+| **Automated Test Suite (`pytest`)** | **12 / 12 passing** | Covers ingestion, SSE stream, PII firewall, reranker, 4-way ablation, FastMCP & REST | — | — | — | — |
 
 ---
 

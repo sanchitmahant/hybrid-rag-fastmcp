@@ -1,0 +1,162 @@
+{
+  "corpus_docs": 28,
+  "total_queries": 36,
+  "in_domain_queries": 30,
+  "out_of_domain_queries": 6,
+  "ablation": [
+    {
+      "mode": "bm25_only",
+      "top1_accuracy": 0.8,
+      "recall_at_3": 0.9333,
+      "mrr_at_3": 0.8611,
+      "abstention_accuracy": 1.0,
+      "category_top1": {
+        "exact_id": 1.0,
+        "morphological": 0.8,
+        "proximity_distractor": 0.6
+      },
+      "p50_latency_ms": 0.196,
+      "p95_latency_ms": 0.275,
+      "sample_failures": [
+        {
+          "query": "quarrantined retry exponentialing deadletter",
+          "category": "morphological",
+          "expected": "spec_dlq_exponential_backoff",
+          "got_top1": "ABSTAINED"
+        },
+        {
+          "query": "sovereignty containerizing webhooks offcloud",
+          "category": "morphological",
+          "expected": "spec_ollama_sovereign_compose",
+          "got_top1": "ABSTAINED"
+        },
+        {
+          "query": "voice activity detection",
+          "category": "proximity_distractor",
+          "expected": "spec_voice_mulaw_zcr",
+          "got_top1": "spec_voice_scattered_distractor"
+        },
+        {
+          "query": "structured output repair",
+          "category": "proximity_distractor",
+          "expected": "spec_pydantic_repair_loop",
+          "got_top1": "spec_pydantic_scattered_distractor"
+        },
+        {
+          "query": "hedge liquidity account",
+          "category": "proximity_distractor",
+          "expected": "spec_greenbook_hedge_math",
+          "got_top1": "spec_quant_scattered_distractor"
+        }
+      ]
+    },
+    {
+      "mode": "vector_only",
+      "top1_accuracy": 0.8667,
+      "recall_at_3": 1.0,
+      "mrr_at_3": 0.9333,
+      "abstention_accuracy": 1.0,
+      "category_top1": {
+        "exact_id": 1.0,
+        "morphological": 1.0,
+        "proximity_distractor": 0.6
+      },
+      "p50_latency_ms": 0.249,
+      "p95_latency_ms": 0.346,
+      "sample_failures": [
+        {
+          "query": "voice activity detection",
+          "category": "proximity_distractor",
+          "expected": "spec_voice_mulaw_zcr",
+          "got_top1": "spec_voice_scattered_distractor"
+        },
+        {
+          "query": "structured output repair",
+          "category": "proximity_distractor",
+          "expected": "spec_pydantic_repair_loop",
+          "got_top1": "spec_pydantic_scattered_distractor"
+        },
+        {
+          "query": "hedge liquidity account",
+          "category": "proximity_distractor",
+          "expected": "spec_greenbook_hedge_math",
+          "got_top1": "spec_quant_scattered_distractor"
+        },
+        {
+          "query": "sqlite journal mode",
+          "category": "proximity_distractor",
+          "expected": "runbook_err503_sqlite",
+          "got_top1": "runbook_err503_redis_distractor"
+        }
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "top1_accuracy": 0.8667,
+      "recall_at_3": 1.0,
+      "mrr_at_3": 0.9333,
+      "abstention_accuracy": 1.0,
+      "category_top1": {
+        "exact_id": 1.0,
+        "morphological": 1.0,
+        "proximity_distractor": 0.6
+      },
+      "p50_latency_ms": 0.275,
+      "p95_latency_ms": 0.356,
+      "sample_failures": [
+        {
+          "query": "voice activity detection",
+          "category": "proximity_distractor",
+          "expected": "spec_voice_mulaw_zcr",
+          "got_top1": "spec_voice_scattered_distractor"
+        },
+        {
+          "query": "structured output repair",
+          "category": "proximity_distractor",
+          "expected": "spec_pydantic_repair_loop",
+          "got_top1": "spec_pydantic_scattered_distractor"
+        },
+        {
+          "query": "hedge liquidity account",
+          "category": "proximity_distractor",
+          "expected": "spec_greenbook_hedge_math",
+          "got_top1": "spec_quant_scattered_distractor"
+        },
+        {
+          "query": "sqlite journal mode",
+          "category": "proximity_distractor",
+          "expected": "runbook_err503_sqlite",
+          "got_top1": "runbook_err503_redis_distractor"
+        }
+      ]
+    },
+    {
+      "mode": "hybrid_rerank",
+      "top1_accuracy": 0.9333,
+      "recall_at_3": 1.0,
+      "mrr_at_3": 0.9667,
+      "abstention_accuracy": 1.0,
+      "category_top1": {
+        "exact_id": 1.0,
+        "morphological": 1.0,
+        "proximity_distractor": 0.8
+      },
+      "p50_latency_ms": 0.438,
+      "p95_latency_ms": 0.566,
+      "sample_failures": [
+        {
+          "query": "hedge liquidity account",
+          "category": "proximity_distractor",
+          "expected": "spec_greenbook_hedge_math",
+          "got_top1": "spec_quant_scattered_distractor"
+        },
+        {
+          "query": "sqlite journal mode",
+          "category": "proximity_distractor",
+          "expected": "runbook_err503_sqlite",
+          "got_top1": "runbook_err503_redis_distractor"
+        }
+      ]
+    }
+  ]
+}

@@ -277,10 +277,16 @@
       const d = await fetch('/contracts/validate', { method: 'POST', headers: {'Content-Type':'application/json'}, body: document.getElementById('ctJson').value }).then(r => r.json());
       document.getElementById('ctOut').innerHTML = `<span class="status-badge ${d.status === 'CONFIRMED' ? 'ok' : 'err'}">${esc(d.status)}</span><pre>${esc(JSON.stringify(d, null, 2))}</pre>`;
     });
-    fetch('/eval/latest').then(r => r.json()).then((d) => {
+    Promise.all([
+      fetch('/eval/latest').then(r => r.json()).catch(() => null),
+      fetch('/eval/ablation').then(r => r.json()).catch(() => null),
+    ]).then(([latest, ab]) => {
       const box = document.getElementById('evOut');
-      if (d && d.ok && box && !box.textContent.trim()) {
-        box.innerHTML = `<span class="status-badge ok">32-CASE GOLDEN EVAL: PASS (R@3 ${d.rrf_plus_stage2_reranker.recall_at_3} · OOD ${d.rrf_plus_stage2_reranker.abstention_accuracy})</span><pre>${esc(JSON.stringify(d, null, 2))}</pre>`;
+      if (latest && latest.ok && box && !box.textContent.trim()) {
+        const abRows = (ab && ab.ok && ab.ablation)
+          ? ab.ablation.map(r => `${r.mode.padEnd(14)} Top-1=${(r.top1_accuracy*100).toFixed(1)}%  MRR@3=${r.mrr_at_3.toFixed(3)}  Distractor=${(r.category_top1.proximity_distractor*100).toFixed(0)}%  p50=${r.p50_latency_ms}ms`).join('\n')
+          : '';
+        box.innerHTML = `<span class="status-badge ok">32-CASE EVAL + 4-WAY HARD ABLATION (BM25 80.0% &rarr; RRF 86.7% &rarr; STAGE-2 RERANK 93.3%)</span><pre>${esc(abRows + '\n\n' + JSON.stringify(latest, null, 2))}</pre>`;
       }
     }).catch(() => {});
   </script>

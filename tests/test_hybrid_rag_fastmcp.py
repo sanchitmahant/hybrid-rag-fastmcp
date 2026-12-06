@@ -274,3 +274,19 @@ def test_eval_latest_serves_32_case_golden_benchmark() -> None:
     assert body["ok"] is True
     assert body["dataset_size"] >= 30
     assert body["rrf_plus_stage2_reranker"]["abstention_accuracy"] == 1.0
+
+
+def test_4way_ablation_report_and_retrieval_modes() -> None:
+    ab = client.get("/eval/ablation")
+    assert ab.status_code == 200
+    data = ab.json()
+    assert data["ok"] is True
+    modes = {row["mode"]: row for row in data["ablation"]}
+    assert modes["hybrid_rerank"]["top1_accuracy"] > modes["bm25_only"]["top1_accuracy"]
+    assert modes["hybrid_rerank"]["top1_accuracy"] > modes["hybrid_rrf"]["top1_accuracy"]
+    assert modes["hybrid_rerank"]["abstention_accuracy"] == 1.0
+
+    # Verify explicit retrieval_mode parameter works over REST API
+    r_bm25 = client.post("/rag/query", json={"query": "Reciprocal Rank Fusion k=60", "retrieval_mode": "bm25_only"})
+    assert r_bm25.status_code == 200
+    assert r_bm25.json()["abstained"] is False

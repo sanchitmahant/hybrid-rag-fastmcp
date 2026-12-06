@@ -76,6 +76,7 @@ def rag_query(req: RagQueryRequest) -> RagQueryResponse:
         top_k=req.top_k,
         min_cosine=req.min_cosine,
         enable_reranker=req.enable_reranker,
+        retrieval_mode=req.retrieval_mode,
         use_llm=req.use_llm,
     )
 
@@ -134,3 +135,11 @@ def eval_latest() -> Dict[str, Any]:
     if eval_path.exists():
         return {"ok": True, "source": "evals/latest_report.json", **json.loads(eval_path.read_text(encoding="utf-8"))}
     return {"ok": False, "error": "EVAL_REPORT_NOT_GENERATED"}
+
+
+@app.get("/eval/ablation")
+def eval_ablation() -> Dict[str, Any]:
+    ablation_path = Path(__file__).resolve().parents[2] / "evals" / "ablation_report.json"
+    if ablation_path.exists():
+        return {"ok": True, "source": "evals/ablation_report.json", **json.loads(ablation_path.read_text(encoding="utf-8"))}
+    return {"ok": False, "error": "ABLATION_REPORT_NOT_GENERATED"}

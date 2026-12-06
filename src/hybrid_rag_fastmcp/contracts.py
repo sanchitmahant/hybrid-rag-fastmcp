@@ -28,6 +28,7 @@ class RagQueryRequest(BaseModel):
     top_k: int = Field(default=3, ge=1, le=10)
     min_cosine: float = Field(default=0.15, ge=0.0, le=1.0)
     enable_reranker: bool = Field(default=True)
+    retrieval_mode: Literal["bm25_only", "vector_only", "hybrid_rrf", "hybrid_rerank"] = Field(default="hybrid_rerank")
     use_llm: bool = Field(default=False)
 
 

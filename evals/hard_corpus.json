@@ -1,0 +1,142 @@
+[
+  {
+    "id": "runbook_err429_gateway",
+    "source": "runbooks/inc_429_gateway.md",
+    "content": "Incident code ERR_429_GW triggers when upstream inference quota resets. Mitigation switches gateway traffic to secondary Gemini Flash-Lite via CLOSED-to-OPEN circuit breaker with 20s recovery."
+  },
+  {
+    "id": "runbook_err429_auth_distractor",
+    "source": "runbooks/inc_429_auth.md",
+    "content": "Incident code ERR_429_AUTH occurs on OAuth token bursts rather than inference quota limits. Mitigation enforces client backoff and rotates signing certificates every 90 days."
+  },
+  {
+    "id": "runbook_err503_sqlite",
+    "source": "runbooks/inc_503_sqlite.md",
+    "content": "Error code ERR_503_WAL happens when concurrent writers hold SQLite locks past 5000ms. Switching PRAGMA journal_mode=WAL and busy_timeout=5000 resolves reader starvation."
+  },
+  {
+    "id": "runbook_err503_redis_distractor",
+    "source": "runbooks/inc_503_redis.md",
+    "content": "Error code ERR_503_MEM occurs when cache eviction hits volatile-lru limits under high traffic. Operators scale replica memory instead of altering SQLite journal flags."
+  },
+  {
+    "id": "spec_semantic_cache_latency",
+    "source": "specs/cache_latency.md",
+    "content": "Semantic cache latency tuning keeps trigram cosine lookups below 40ms using L2-normalized sparse vectors and 3600s TTL eviction on repeated paraphrase queries."
+  },
+  {
+    "id": "spec_cache_scattered_distractor",
+    "source": "specs/gateway_overview.md",
+    "content": "Our semantic platform documents routing latency budgets across services. Separately, nightly maintenance sweeps cache partitions and rotates database tuning logs without trigram vector indexes."
+  },
+  {
+    "id": "spec_hitl_approval_gate",
+    "source": "specs/hitl_gate.md",
+    "content": "Human-in-the-loop approval gate pauses irreversible webhook dispatches in SQLite state AWAITING_HUMAN_APPROVAL until an operator posts an authenticated approve or reject token."
+  },
+  {
+    "id": "spec_hitl_scattered_distractor",
+    "source": "specs/ops_overview.md",
+    "content": "Operators review weekly human audit reports for compliance. Elsewhere, the API gateway enforces rate approval quotas and records network gate metrics in dashboards."
+  },
+  {
+    "id": "spec_dlq_exponential_backoff",
+    "source": "specs/dlq_replay.md",
+    "content": "Dead letter queue exponential backoff schedules transient workflow retries at 4s, 16s, and 64s before quarantining exhausted runs for manual operator replay."
+  },
+  {
+    "id": "spec_dlq_scattered_distractor",
+    "source": "specs/queue_notes.md",
+    "content": "Queue health monitors track dead socket connections during failover. Separately, telemetry batching uses exponential window averaging and client backoff headers."
+  },
+  {
+    "id": "spec_luhn_pii_redaction",
+    "source": "specs/pii_firewall.md",
+    "content": "Luhn payment card redaction validates 13-to-19 digit candidates modulo 10 and masks valid PAN sequences with [CARD_REDACTED] while preserving non-card order IDs."
+  },
+  {
+    "id": "spec_pii_scattered_distractor",
+    "source": "specs/security_overview.md",
+    "content": "Security teams audit payment reconciliation files monthly. Separately, card terminal hardware manuals explain manual log redaction and checksum utilities."
+  },
+  {
+    "id": "spec_voice_mulaw_zcr",
+    "source": "specs/voice_dsp.md",
+    "content": "Voice activity detection decodes 8 kHz G.711 mu-law telephony packets into PCM16 samples and pairs RMS dBFS energy with Zero-Crossing Rate (ZCR) to drop broadband static."
+  },
+  {
+    "id": "spec_voice_scattered_distractor",
+    "source": "specs/telephony_billing.md",
+    "content": "Enterprise voice trunks report monthly call activity summaries. Elsewhere, packet loss detection metrics track router energy consumption and audio codec licensing."
+  },
+  {
+    "id": "spec_numeric_provenance_gate",
+    "source": "specs/numeric_eval.md",
+    "content": "Numeric provenance verification extracts every decimal and percentage from candidate answers and trips HOLD_UNGROUNDED whenever a fabricated metric is absent from retrieved chunks."
+  },
+  {
+    "id": "spec_numeric_scattered_distractor",
+    "source": "specs/eval_overview.md",
+    "content": "Data analysts track quarterly numeric targets across product lines. Separately, deployment pipelines verify artifact provenance signatures before staging release."
+  },
+  {
+    "id": "spec_shadow_dom_piercing",
+    "source": "specs/browser_agent.md",
+    "content": "Shadow DOM piercing traverses nested open shadowRoots during Playwright ATS inspection and halts fail-closed whenever Cloudflare Turnstile or National Insurance fields appear."
+  },
+  {
+    "id": "spec_browser_scattered_distractor",
+    "source": "specs/ui_qa.md",
+    "content": "Frontend visual QA monitors dark shadow styles across DOM stylesheets. Separately, Playwright screenshot runners verify mobile layout breakpoints."
+  },
+  {
+    "id": "spec_greenbook_hedge_math",
+    "source": "specs/quant_oms.md",
+    "content": "Opposite-back greenbook equalization computes exact hedge stakes across two accounts to lock equalized PnL regardless of match outcome while enforcing pre-trade liquidity vetoes."
+  },
+  {
+    "id": "spec_quant_scattered_distractor",
+    "source": "specs/finance_glossary.md",
+    "content": "Portfolio teams hedge currency swings with forward contracts. Separately, treasury desks check quarterly liquidity ratios and balance account ledgers."
+  },
+  {
+    "id": "spec_pydantic_repair_loop",
+    "source": "specs/structured_repair.md",
+    "content": "Structured output repair feeds exact Pydantic v2 ValidationError diagnostics back to the model for up to 3 bounded retries to fix schema drift or subtotal+tax arithmetic mismatches."
+  },
+  {
+    "id": "spec_pydantic_scattered_distractor",
+    "source": "specs/api_styleguide.md",
+    "content": "REST handlers emit structured JSON error payloads on HTTP 422. Separately, maintenance scripts repair stale database rows and log output counts."
+  },
+  {
+    "id": "spec_rag_chunking_overlap",
+    "source": "specs/chunking_policy.md",
+    "content": "Sliding window text chunking splits technical documentation into 360-character segments with 60-character word-boundary overlap to preserve cross-sentence references."
+  },
+  {
+    "id": "spec_fastmcp_stdio_sse",
+    "source": "specs/fastmcp_protocol.md",
+    "content": "Model Context Protocol servers expose typed @mcp.tool endpoints over local stdio pipes and remote FastAPI SSE streams using strict Pydantic argument contracts."
+  },
+  {
+    "id": "spec_ollama_sovereign_compose",
+    "source": "specs/ollama_docker.md",
+    "content": "Sovereign local inference pairs docker-compose Ollama containers on port 11434 with self-hosted n8n webhook pipelines so sensitive prompts stay off public cloud APIs."
+  },
+  {
+    "id": "spec_totp_dxgi_tiles",
+    "source": "specs/kvm_protocol.md",
+    "content": "DirectX 11 DXGI Output Duplication transmits only modified 64x64 dirty-rectangle tiles over binary WebSockets protected by RFC 6238 HMAC-SHA1 TOTP verification."
+  },
+  {
+    "id": "spec_bivariate_poisson_odds",
+    "source": "specs/poisson_pricing.md",
+    "content": "Bivariate Poisson match pricing models correlated home and away scoring intensities to derive fair no-vig implied probabilities and cap half-Kelly stake exposure."
+  },
+  {
+    "id": "spec_rrf_rank_fusion",
+    "source": "specs/rrf_fusion.md",
+    "content": "Reciprocal Rank Fusion (RRF k=60) sums 1/(60+rank) across sparse BM25 and subword cosine rankings so neither branch's uncalibrated score scale dominates candidate ordering."
+  }
+]
