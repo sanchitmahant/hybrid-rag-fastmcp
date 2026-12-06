@@ -277,6 +277,12 @@
       const d = await fetch('/contracts/validate', { method: 'POST', headers: {'Content-Type':'application/json'}, body: document.getElementById('ctJson').value }).then(r => r.json());
       document.getElementById('ctOut').innerHTML = `<span class="status-badge ${d.status === 'CONFIRMED' ? 'ok' : 'err'}">${esc(d.status)}</span><pre>${esc(JSON.stringify(d, null, 2))}</pre>`;
     });
+    fetch('/eval/latest').then(r => r.json()).then((d) => {
+      const box = document.getElementById('evOut');
+      if (d && d.ok && box && !box.textContent.trim()) {
+        box.innerHTML = `<span class="status-badge ok">32-CASE GOLDEN EVAL: PASS (R@3 ${d.rrf_plus_stage2_reranker.recall_at_3} · OOD ${d.rrf_plus_stage2_reranker.abstention_accuracy})</span><pre>${esc(JSON.stringify(d, null, 2))}</pre>`;
+      }
+    }).catch(() => {});
   </script>
 </body>
 </html>

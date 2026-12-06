@@ -69,12 +69,12 @@ DEFAULT_CORPUS: List[Dict[str, str]] = [
         ),
     },
     {
-        "id": "arch_uk_sponsor_sqlite",
-        "source": "docs/uk_sponsor_registry.md",
+        "id": "arch_semantic_cache_observability",
+        "source": "docs/gateway_observability.md",
         "content": (
-            "The UK Sponsor Registry MCP service parses official GOV.UK Home Office CSV publications "
-            "into indexed SQLite tables with legal suffix normalization (Limited, Ltd, LLP, PLC) "
-            "for deterministic Skilled Worker A-rating verification."
+            "The LLM semantic cache gateway stores L2-normalized char-trigram embeddings in SQLite WAL "
+            "with a 0.86 cosine reuse threshold, emits structured JSON span traces (trace_id, cache_lookup, "
+            "provider_chain), and trips circuit breakers across Groq, Gemini, and local Ollama."
         ),
     },
     {
@@ -93,6 +93,24 @@ DEFAULT_CORPUS: List[Dict[str, str]] = [
             "Chrome Manifest V3 web monitors compute FNV-1a 32-bit snapshot digests across selected CSS "
             "or XPath DOM nodes, compile natural-language polling rules into bounded intervals with "
             "+/-20% jitter, and pause automatically on HTTP 429 or CAPTCHA responses."
+        ),
+    },
+    {
+        "id": "arch_reranker_cross_signal",
+        "source": "docs/stage2_reranking.md",
+        "content": (
+            "A deterministic Stage-2 pairwise cross-signal reranker rescores the top Stage-1 RRF k=60 "
+            "candidate pool using IDF-weighted query term coverage and adjacent bigram proximity, "
+            "promoting exact multi-term technical matches ahead of scattered lexical hits."
+        ),
+    },
+    {
+        "id": "arch_evaluator_optimizer_dag",
+        "source": "docs/agentic_patterns.md",
+        "content": (
+            "Production agent workflows follow Anthropic Building Effective Agents patterns: bounded "
+            "Evaluator-Optimizer loops, human-in-the-loop (HITL) pause and resume gates, and Dead Letter "
+            "Queue (DLQ) exponential-backoff replay for fail-closed reliability."
         ),
     },
 ]

@@ -244,3 +244,33 @@ def test_optional_llm_synthesis_accepts_grounded_and_rejects_fabricated_numbers(
     assert blocked_res.synthesis_mode == "FALLBACK_EXTRACTIVE_UNGROUNDED_LLM"
     assert blocked_res.provider_used is None
     assert "99.7%" not in blocked_res.answer
+
+
+def test_stage2_reranker_promotes_tight_bigram_proximity_and_populates_trace() -> None:
+    custom_docs = [
+        {
+            "id": "scattered_hit",
+            "source": "docs/a.md",
+            "content": "The semantic vector cache gateway separates indexing layers. Elsewhere latency logging runs with budget controls and cache keys.",
+        },
+        {
+            "id": "exact_proximity_hit",
+            "source": "docs/b.md",
+            "content": "How does semantic cache gateway latency logging work? Semantic cache gateway records structured telemetry traces.",
+        },
+    ]
+    engine = HybridKnowledgeEngine(corpus=custom_docs)
+    res = engine.query("semantic cache gateway latency", top_k=2, enable_reranker=True)
+    assert res.reranked is True
+    assert res.trace_id.startswith("rag_")
+    assert res.citations[0] == "exact_proximity_hit"
+    assert res.retrieved_chunks[0].rerank_score >= res.retrieved_chunks[1].rerank_score
+
+
+def test_eval_latest_serves_32_case_golden_benchmark() -> None:
+    resp = client.get("/eval/latest")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["dataset_size"] >= 30
+    assert body["rrf_plus_stage2_reranker"]["abstention_accuracy"] == 1.0

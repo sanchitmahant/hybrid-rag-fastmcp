@@ -71,7 +71,13 @@ def health() -> Dict[str, Any]:
 
 @app.post("/rag/query", response_model=RagQueryResponse)
 def rag_query(req: RagQueryRequest) -> RagQueryResponse:
-    return rag_engine.query(req.query, top_k=req.top_k, min_cosine=req.min_cosine, use_llm=req.use_llm)
+    return rag_engine.query(
+        req.query,
+        top_k=req.top_k,
+        min_cosine=req.min_cosine,
+        enable_reranker=req.enable_reranker,
+        use_llm=req.use_llm,
+    )
 
 
 @app.post("/rag/ingest")
@@ -120,3 +126,11 @@ def graph_run(req: StateGraphRunRequest) -> StateGraphRunResponse:
         min_faithfulness=req.min_faithfulness,
         force_ambiguous=req.force_ambiguous,
     )
+
+
+@app.get("/eval/latest")
+def eval_latest() -> Dict[str, Any]:
+    eval_path = Path(__file__).resolve().parents[2] / "evals" / "latest_report.json"
+    if eval_path.exists():
+        return {"ok": True, "source": "evals/latest_report.json", **json.loads(eval_path.read_text(encoding="utf-8"))}
+    return {"ok": False, "error": "EVAL_REPORT_NOT_GENERATED"}

@@ -1,0 +1,25 @@
+{
+  "dataset_size": 32,
+  "in_domain_queries": 22,
+  "out_of_domain_queries": 10,
+  "rrf_baseline": {
+    "reranker_enabled": false,
+    "top1_accuracy": 1.0,
+    "recall_at_3": 1.0,
+    "mrr_at_3": 1.0,
+    "abstention_accuracy": 1.0,
+    "p50_latency_ms": 0.875,
+    "p95_latency_ms": 3.169
+  },
+  "rrf_plus_stage2_reranker": {
+    "reranker_enabled": true,
+    "top1_accuracy": 1.0,
+    "recall_at_3": 1.0,
+    "mrr_at_3": 1.0,
+    "abstention_accuracy": 1.0,
+    "p50_latency_ms": 1.42,
+    "p95_latency_ms": 3.201
+  },
+  "grounded_verdict": "SHIP",
+  "hallucinated_number_verdict": "HOLD_UNGROUNDED"
+}

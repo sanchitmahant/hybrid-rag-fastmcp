@@ -5,7 +5,17 @@
     "should_abstain": false
   },
   {
+    "query": "What happens when query lexical overlap and trigram cosine drop under 0.15?",
+    "expected_doc_id": "arch_hybrid_rag_rrf",
+    "should_abstain": false
+  },
+  {
     "query": "Why are unit prices below 1.01 rejected by Pydantic schemas?",
+    "expected_doc_id": "arch_pydantic_boundaries",
+    "should_abstain": false
+  },
+  {
+    "query": "Which idempotency keys are blocked with status=REJECTED before broker mutation?",
     "expected_doc_id": "arch_pydantic_boundaries",
     "should_abstain": false
   },
@@ -15,7 +25,17 @@
     "should_abstain": false
   },
   {
+    "query": "Which typed JSON tools does the FastMCP server expose over stdio?",
+    "expected_doc_id": "arch_fastmcp_transport",
+    "should_abstain": false
+  },
+  {
     "query": "How does Luhn card redaction and injection scanning protect LLM prompts?",
+    "expected_doc_id": "arch_guardrails_pii_injection",
+    "should_abstain": false
+  },
+  {
+    "query": "How are API keys and UK phone numbers sanitized prior to model invocation?",
     "expected_doc_id": "arch_guardrails_pii_injection",
     "should_abstain": false
   },
@@ -25,7 +45,17 @@
     "should_abstain": false
   },
   {
+    "query": "When does the sentence claim faithfulness gate emit HOLD_UNGROUNDED?",
+    "expected_doc_id": "arch_numeric_faithfulness",
+    "should_abstain": false
+  },
+  {
     "query": "How does latency and cost SLA model routing choose between LPU and reasoning tiers?",
+    "expected_doc_id": "arch_sla_model_router",
+    "should_abstain": false
+  },
+  {
+    "query": "What status is returned if no model fits the SLA latency or cost budget?",
     "expected_doc_id": "arch_sla_model_router",
     "should_abstain": false
   },
@@ -35,8 +65,18 @@
     "should_abstain": false
   },
   {
-    "query": "How are GOV.UK Skilled Worker sponsors indexed in SQLite?",
-    "expected_doc_id": "arch_uk_sponsor_sqlite",
+    "query": "How are telephony webhooks authenticated before decoding 8 kHz PCM frames?",
+    "expected_doc_id": "arch_voice_vad_dsp",
+    "should_abstain": false
+  },
+  {
+    "query": "How does the LLM semantic cache gateway store embeddings and trip circuit breakers?",
+    "expected_doc_id": "arch_semantic_cache_observability",
+    "should_abstain": false
+  },
+  {
+    "query": "What similarity threshold does SQLite WAL semantic caching enforce across Groq and Ollama?",
+    "expected_doc_id": "arch_semantic_cache_observability",
     "should_abstain": false
   },
   {
@@ -45,8 +85,28 @@
     "should_abstain": false
   },
   {
+    "query": "When does the Plan-Retrieve-Critique loop terminate with ABSTAINED_MAX_HOPS?",
+    "expected_doc_id": "arch_state_graph_cycles",
+    "should_abstain": false
+  },
+  {
     "query": "How does the Chrome MV3 monitor handle HTTP 429 and CAPTCHA walls?",
     "expected_doc_id": "arch_dom_diff_monitor",
+    "should_abstain": false
+  },
+  {
+    "query": "How are natural-language polling rules converted into FNV-1a snapshot intervals?",
+    "expected_doc_id": "arch_dom_diff_monitor",
+    "should_abstain": false
+  },
+  {
+    "query": "How does Stage-2 pairwise cross-signal reranking use adjacent bigram proximity?",
+    "expected_doc_id": "arch_reranker_cross_signal",
+    "should_abstain": false
+  },
+  {
+    "query": "Which production workflow patterns combine HITL gates and Dead Letter Queue replay?",
+    "expected_doc_id": "arch_evaluator_optimizer_dag",
     "should_abstain": false
   },
   {
@@ -61,6 +121,41 @@
   },
   {
     "query": "Jupiter orbital eccentricity and Galilean moons",
+    "expected_doc_id": null,
+    "should_abstain": true
+  },
+  {
+    "query": "How to cure olive wood charcuterie boards with beeswax",
+    "expected_doc_id": null,
+    "should_abstain": true
+  },
+  {
+    "query": "Classical guitar fingerstyle arpeggio tuning patterns in dropped D",
+    "expected_doc_id": null,
+    "should_abstain": true
+  },
+  {
+    "query": "Best fertilizer ratio for blooming hydroponic cherry tomatoes indoors",
+    "expected_doc_id": null,
+    "should_abstain": true
+  },
+  {
+    "query": "Roman Empire Flavian Amphitheatre gladiatorial awning rigging mechanics",
+    "expected_doc_id": null,
+    "should_abstain": true
+  },
+  {
+    "query": "Antarctic emperor penguin rookery migration temperature thresholds",
+    "expected_doc_id": null,
+    "should_abstain": true
+  },
+  {
+    "query": "Szechuan peppercorn citrus numbing hydroxy-alpha-sanshool chemistry",
+    "expected_doc_id": null,
+    "should_abstain": true
+  },
+  {
+    "query": "Baroque harpsichord temperament intervals in seventeenth-century harps",
     "expected_doc_id": null,
     "should_abstain": true
   }

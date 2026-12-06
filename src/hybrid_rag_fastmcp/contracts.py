@@ -13,6 +13,7 @@ class DocumentChunk(BaseModel):
     bm25_score: float = 0.0
     vector_score: float = 0.0
     rrf_score: float = 0.0
+    rerank_score: float = 0.0
 
 
 class DocumentInput(BaseModel):
@@ -26,6 +27,7 @@ class RagQueryRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=600)
     top_k: int = Field(default=3, ge=1, le=10)
     min_cosine: float = Field(default=0.15, ge=0.0, le=1.0)
+    enable_reranker: bool = Field(default=True)
     use_llm: bool = Field(default=False)
 
 
@@ -36,6 +38,8 @@ class RagQueryResponse(BaseModel):
     abstained: bool = False
     faithfulness_score: float = 0.0
     latency_ms: float = 0.0
+    reranked: bool = True
+    trace_id: str = ""
     synthesis_mode: str = "DETERMINISTIC_EXTRACTIVE"
     provider_used: Optional[str] = None
     model_used: Optional[str] = None

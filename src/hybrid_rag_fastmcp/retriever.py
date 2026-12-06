@@ -2,13 +2,17 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
 import time
 import urllib.request
+import uuid
 from collections import Counter
 from typing import Callable, Dict, List, Optional, Tuple
+
+logger = logging.getLogger("hybrid_rag_fastmcp")
 
 from .contracts import DocumentChunk, RagQueryResponse
 from .corpus import DEFAULT_CORPUS
@@ -174,8 +178,51 @@ class HybridIndex:
             scores[idx] = dot / (q_norm * self._doc_norms[idx]) if dot > 0 else 0.0
         return scores
 
-    def search(self, query: str, top_k: int = 3, min_cosine: float = 0.15) -> Tuple[List[DocumentChunk], bool]:
-        """Run dual retrieval + RRF k=60 fusion; returns (chunks, abstained)."""
+    def _stage2_rerank_score(
+        self,
+        query_words: List[str],
+        doc_content: str,
+        rrf_norm: float,
+    ) -> float:
+        """Compute Stage-2 IDF-coverage + adjacent-bigram proximity rerank score."""
+        doc_words = tokenize_words(doc_content)
+        if not query_words or not doc_words:
+            return round(0.45 * rrf_norm, 6)
+
+        n_docs = max(1, len(self._docs))
+        doc_set = set(doc_words)
+        q_unique = list(dict.fromkeys(query_words))
+
+        total_idf = 0.0
+        matched_idf = 0.0
+        for term in q_unique:
+            df = self._word_df.get(term, 0)
+            idf = math.log(1.0 + (n_docs - df + 0.5) / (df + 0.5)) if df > 0 else 0.5
+            total_idf += idf
+            if term in doc_set:
+                matched_idf += idf
+        idf_cov = matched_idf / max(1e-9, total_idf)
+
+        if len(query_words) >= 2 and len(doc_words) >= 2:
+            q_bigrams = {(query_words[i], query_words[i + 1]) for i in range(len(query_words) - 1)}
+            d_bigrams = {(doc_words[i], doc_words[i + 1]) for i in range(len(doc_words) - 1)}
+            d_skipgrams = {(doc_words[i], doc_words[i + 2]) for i in range(len(doc_words) - 2)}
+            exact_bi = len(q_bigrams & d_bigrams)
+            skip_bi = len(q_bigrams & d_skipgrams) * 0.5
+            proximity = min(1.0, (exact_bi + skip_bi) / max(1, len(q_bigrams)))
+        else:
+            proximity = idf_cov
+
+        return round(min(1.0, (0.45 * rrf_norm) + (0.35 * idf_cov) + (0.20 * proximity)), 6)
+
+    def search(
+        self,
+        query: str,
+        top_k: int = 3,
+        min_cosine: float = 0.15,
+        enable_reranker: bool = True,
+    ) -> Tuple[List[DocumentChunk], bool]:
+        """Run dual retrieval + RRF k=60 fusion + Stage-2 reranking; returns (chunks, abstained)."""
         if not self._docs or not query.strip():
             return [], True
 
@@ -196,10 +243,12 @@ class HybridIndex:
 
         max_vec = max((vecs[i] for i in active_indices), default=0.0)
         max_bm25 = max((bm25[i] for i in active_indices), default=0.0)
-        if max_bm25 <= 0.0 and max_vec < min_cosine:
-            return [], True
-        # Reject single-incidental trigram overlap on completely unrelated prompts
+        q_set = set(q_words)
+        max_word_overlap = max((len(q_set & set(self._word_tfs[i].keys())) for i in active_indices), default=0)
         if max_bm25 <= 0.0 and max_vec < max(0.22, min_cosine):
+            return [], True
+        # Reject single-incidental word or trigram collision on unrelated multi-word OOD prompts
+        if len(q_set) >= 3 and max_word_overlap <= 1 and max_vec < max(0.22, min_cosine):
             return [], True
 
         fused: List[Tuple[int, float]] = []
@@ -213,22 +262,36 @@ class HybridIndex:
 
         fused.sort(key=lambda pair: pair[1], reverse=True)
         max_possible_rrf = 2.0 / (self.rrf_k + 1.0)
+        pool_limit = max(top_k * 3, 8) if enable_reranker else max(1, top_k)
 
-        results: List[DocumentChunk] = []
-        for idx, rrf_raw in fused[: max(1, top_k)]:
+        candidates: List[Tuple[float, DocumentChunk]] = []
+        for idx, rrf_raw in fused[:pool_limit]:
             doc = self._docs[idx]
             norm_conf = min(1.0, rrf_raw / max_possible_rrf)
-            results.append(
-                DocumentChunk(
-                    id=doc["id"],
-                    source=doc["source"],
-                    content=doc["content"],
-                    score=round(norm_conf, 4),
-                    bm25_score=round(bm25[idx], 4),
-                    vector_score=round(vecs[idx], 4),
-                    rrf_score=round(rrf_raw, 6),
+            rerank_val = (
+                self._stage2_rerank_score(q_words, doc["content"], norm_conf)
+                if enable_reranker
+                else round(norm_conf, 6)
+            )
+            final_score = round(min(1.0, rerank_val if enable_reranker else norm_conf), 4)
+            candidates.append(
+                (
+                    rerank_val if enable_reranker else rrf_raw,
+                    DocumentChunk(
+                        id=doc["id"],
+                        source=doc["source"],
+                        content=doc["content"],
+                        score=final_score,
+                        bm25_score=round(bm25[idx], 4),
+                        vector_score=round(vecs[idx], 4),
+                        rrf_score=round(rrf_raw, 6),
+                        rerank_score=round(rerank_val, 4),
+                    ),
                 )
             )
+        if enable_reranker:
+            candidates.sort(key=lambda pair: pair[0], reverse=True)
+        results = [item[1] for item in candidates[: max(1, top_k)]]
         return results, False
 
 
@@ -332,17 +395,34 @@ class HybridKnowledgeEngine:
         self.index.add_documents(docs)
         return len(docs)
 
-    def query(self, prompt: str, top_k: int = 3, min_cosine: float = 0.15, use_llm: bool = False) -> RagQueryResponse:
+    def query(
+        self,
+        prompt: str,
+        top_k: int = 3,
+        min_cosine: float = 0.15,
+        enable_reranker: bool = True,
+        use_llm: bool = False,
+    ) -> RagQueryResponse:
         t0 = time.perf_counter()
-        chunks, abstained = self.index.search(prompt, top_k=top_k, min_cosine=min_cosine)
+        trace_id = f"rag_{uuid.uuid4().hex[:12]}"
+        chunks, abstained = self.index.search(
+            prompt,
+            top_k=top_k,
+            min_cosine=min_cosine,
+            enable_reranker=enable_reranker,
+        )
         if abstained or not chunks:
+            elapsed = round((time.perf_counter() - t0) * 1000.0, 3)
+            logger.info(json.dumps({"trace_id": trace_id, "abstained": True, "reranked": enable_reranker, "latency_ms": elapsed}))
             return RagQueryResponse(
                 answer="NO_GROUNDED_MATCH: Query fell below retrieval grounding floor.",
                 citations=[],
                 retrieved_chunks=[],
                 abstained=True,
                 faithfulness_score=0.0,
-                latency_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                latency_ms=elapsed,
+                reranked=enable_reranker,
+                trace_id=trace_id,
                 synthesis_mode="FAIL_CLOSED_ABSTAINED",
             )
 
@@ -368,13 +448,29 @@ class HybridKnowledgeEngine:
                 synthesis_mode = "DETERMINISTIC_EXTRACTIVE_NO_KEY"
 
         faithfulness = compute_faithfulness(answer, chunks)
+        elapsed = round((time.perf_counter() - t0) * 1000.0, 3)
+        logger.info(
+            json.dumps(
+                {
+                    "trace_id": trace_id,
+                    "abstained": False,
+                    "reranked": enable_reranker,
+                    "top_citation": citations[0],
+                    "faithfulness": faithfulness,
+                    "synthesis_mode": synthesis_mode,
+                    "latency_ms": elapsed,
+                }
+            )
+        )
         return RagQueryResponse(
             answer=answer,
             citations=citations,
             retrieved_chunks=chunks,
             abstained=False,
             faithfulness_score=faithfulness,
-            latency_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+            latency_ms=elapsed,
+            reranked=enable_reranker,
+            trace_id=trace_id,
             synthesis_mode=synthesis_mode,
             provider_used=provider_used,
             model_used=model_used,

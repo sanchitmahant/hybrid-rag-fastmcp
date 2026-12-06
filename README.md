@@ -1,92 +1,88 @@
-# Hybrid RAG, Guardrails & FastMCP Microservice
+# Hybrid RAG, Stage-2 Reranker & FastMCP Server
 
-<p align="center"><a href="https://hybrid-rag-fastmcp.vercel.app/"><img src="https://img.shields.io/badge/RUN_LIVE_DEMO-hybrid--rag--fastmcp.vercel.app-4338ca?style=for-the-badge" alt="Live Demo"/></a></p>
+**Production Retrieval-Augmented Generation, Stage-2 Proximity Reranking, Prompt-Injection/PII Guardrails, Bounded Plan-Retrieve-Critique Graph, and 32-Case Golden Evaluation Harness.**
 
-> Secondary Unified Workbench Studio: [sanchitkaushal.com/apps/hybrid-rag-studio/](https://sanchitkaushal.com/apps/hybrid-rag-studio/)
+> Live Workbench: [https://hybrid-rag-fastmcp.vercel.app](https://hybrid-rag-fastmcp.vercel.app)
 
-<p align="center"><img src="./assets/demo.gif" alt="hybrid-rag-fastmcp interactive walkthrough" width="100%"/></p>
+![Hybrid RAG & FastMCP Live Preview](assets/demo.gif)
 
+---
 
-Production-style Python service combining **Okapi BM25**, **character-trigram TF-IDF cosine similarity**, and **Reciprocal Rank Fusion (`k=60`)** with fail-closed out-of-domain abstention, Pydantic v2 contract enforcement, prompt-injection/PII guardrails, numeric faithfulness evaluation, a bounded cyclic state graph, and a Model Context Protocol (**FastMCP**) server.
+## Architecture Overview
 
-## Architecture
-
-```text
-Query / Payload
-   │
-   ├─► Guardrails & PII Redactor (injection regex + Luhn card / UK phone / email / API key)
-   ├─► Hybrid Retriever (Okapi BM25 k1=1.5,b=0.75 + 3-gram TF-IDF Cosine ──► RRF k=60)
-   │       └─► Below grounding floor (< 0.15 / empty lexical overlap) ──► NO_GROUNDED_MATCH
-   ├─► Cyclic State Graph (PlannerNode ──► RetrieverNode ──► CriticNode ──► Finalize / Abstain)
-   ├─► Numeric Provenance & Faithfulness Evaluator (blocks ungrounded metrics ──► HOLD_UNGROUNDED)
-   ├─► SLA Model Router (routes complexity / latency / cost across LPU & reasoning tiers)
-   └─► FastAPI Standalone Web Studio (/) + SSE Streaming + FastMCP stdio Tools
+```
+Query ──▶ [ Guardrail Firewall: Injection Scan + Luhn/UK-Phone PII Redaction ]
+             │
+             ▼
+      [ Stage-1 Hybrid Index: Okapi BM25 + 3-Gram Subword Cosine ──▶ RRF (k=60) ]
+             │
+             ├── Below grounding floor / single-word OOD collision ──▶ FAIL_CLOSED_ABSTAINED
+             ▼
+      [ Stage-2 Cross-Signal Reranker: 0.45*RRF + 0.35*IDF_Coverage + 0.20*Bigram_Proximity ]
+             │
+             ▼
+      [ Evaluator-Optimizer Synthesis: Gemini/Groq Grounded ──▶ Numeric Provenance Gate ]
+             │
+             ├── Hallucinated metric detected ──▶ FALLBACK_EXTRACTIVE_UNGROUNDED_LLM (Never Ships)
+             ▼
+      Structured JSON Trace + Citations (`trace_id`, `ragas`, `/eval/latest`) + FastMCP Tools
 ```
 
-```mermaid
-flowchart LR
-    Q[User Query] --> G[PII & Prompt-Injection Firewall]
-    G -->|Clean| R[Okapi BM25 + 3-Gram TF-IDF RRF k=60]
-    G -->|Injection| X1[BLOCKED_GUARDRAIL]
-    R -->|Below 0.15 Floor| X2[NO_GROUNDED_MATCH]
-    R -->|Grounded Chunks| C[Critic & Numeric Fidelity Check]
-    C -->|Ungrounded Stat| X3[HOLD_UNGROUNDED]
-    C -->|Verified| OUT[Cited Response + FastMCP JSON]
-```
+---
 
-## How This System Handles Failures
+## Anthropic "Building Effective Agents" Pattern Alignment
 
-| Failure Mode | Enforcement Mechanism | Observed Outcome |
-| :--- | :--- | :--- |
-| Out-of-domain / missing evidence | RRF score floor (`0.15`) + empty lexical overlap check | Abstains fail-closed with `NO_GROUNDED_MATCH` |
-| Hallucinated statistics in LLM answer | Regex numeric token diff (`verify_numeric_fidelity`) | Halts release with `HOLD_UNGROUNDED` |
-| Prompt injection / API key / PII leakage | Pattern firewall + Luhn card validator | Returns `BLOCKED_GUARDRAIL` + redacted text |
-| Unbounded agent retry loop | Bounded `max_hops` (`1-5`) in `state_graph.py` | Terminates cleanly as `ABSTAINED_MAX_HOPS` |
-| Invalid downstream JSON/tool args | Strict Pydantic v2 field bounds & validators | Returns `REJECTED` before any execution |
+- **Routing (`POST /router/select`)**: Deterministic SLA router evaluates prompt complexity, tool requirements, latency ceiling, and cost cap across classifier, LPU realtime, and frontier reasoning tiers — failing closed (`NO_MODEL_MEETS_CONSTRAINTS`) rather than silently blowing SLAs.
+- **Evaluator-Optimizer (`POST /graph/run`)**: Bounded Plan -> Retrieve -> Critique cyclic state graph (`max_hops=3`, configurable `1..5`) scores candidate grounding metrics and halts with `ABSTAINED_MAX_HOPS` if quality remains below floor.
+- **Focused ACI & FastMCP Tools (`src/hybrid_rag_fastmcp/mcp_server.py`)**: Typed stdio/FastAPI tools (`hybrid_rag_search`, `evaluate_faithfulness`, `scan_prompt_safety`, `validate_payload_contract`, `list_indexed_sources`) enforce strict Pydantic v2 contracts.
 
-## Measured Retrieval & Eval Benchmark
+---
 
-Executed via `python evals/run_benchmark.py` across 10 in-domain architecture queries and 3 out-of-domain abstention probes:
+## Measured Evaluation Scores (`evals/run_benchmark.py` + `evals/golden_queries.json`)
 
-| Metric | Measured Result |
-| :--- | :--- |
-| Top-1 Retrieval Accuracy | `1.0000` (10 / 10) |
-| Recall@3 & MRR@3 | `1.0000` |
-| Out-of-Domain Abstention Accuracy | `1.0000` (3 / 3) |
-| Grounded Numeric Answer Verdict | `SHIP` |
-| Ungrounded Metric Probe Verdict | `HOLD_UNGROUNDED` |
-| Query Latency (`p50` / `p95`) | `0.194 ms` / `0.301 ms` |
+Evaluated deterministically across **32 golden queries** (`22` in-domain architecture & paraphrased queries + `10` adversarial out-of-domain queries) and exposed live at `GET /eval/latest`:
 
-## Quickstart
+| Stage / Check | In-Domain Top-1 | Recall@3 | MRR@3 | OOD Abstention | P50 Latency | P95 Latency |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Stage-1: Okapi BM25 + 3-Gram Cosine (RRF k=60)** | **1.00** (`22/22`) | **1.00** | **1.00** | **1.00** (`10/10`) | `0.875 ms` | `3.169 ms` |
+| **Stage-2: RRF + Cross-Signal Bigram Reranker** | **1.00** (`22/22`) | **1.00** | **1.00** | **1.00** (`10/10`) | `1.420 ms` | `3.201 ms` |
+| **Numeric Provenance Gate** | Positive: `SHIP` | Neg. Trap: `HOLD_UNGROUNDED` | — | — | — | — |
+| **Automated Test Suite (`pytest`)** | **11 / 11 passing** | Covers ingestion, SSE stream, PII firewall, reranker disambiguation, FastMCP & REST | — | — | `4.91s` total | — |
+
+---
+
+## Failure Mode Handling
+
+| Failure Condition | Guardrail / Component | Deterministic System Behavior |
+| --- | --- | --- |
+| Out-of-domain prompt / incidental 1-word hit | `HybridIndex.search()` grounding floor | Returns `abstained=True` (`NO_GROUNDED_MATCH`) cleanly with 0 hallucinated citations |
+| Prompt injection / Luhn card / UK mobile | `GuardrailRouterEngine.scan_guardrails()` | Halts `BLOCKED_INJECTION` or redacts tokens (`[REDACTED_EMAIL]`, `[REDACTED_KEY]`) before egress |
+| LLM fabricates ungrounded statistics | `_has_only_grounded_numbers()` | Rejects candidate LLM output (`FALLBACK_EXTRACTIVE_UNGROUNDED_LLM`) and serves verified chunk evidence |
+| Cyclic graph fails to meet faithfulness bound | `run_cyclic_state_graph()` | Stops cleanly at `max_hops` and returns `ABSTAINED_MAX_HOPS` |
+| Upstream `GEMINI_API_KEY` / `GROQ_API_KEY` absent | `HybridKnowledgeEngine.query()` | Degrades safely to `DETERMINISTIC_EXTRACTIVE_NO_KEY` with full chunk provenance |
+
+---
+
+## Quickstart (Local API, Benchmark & Docker)
 
 ```bash
-pip install -e ".[dev]"
-pytest -v
-python evals/run_benchmark.py
+# 1. Install dependencies & run full test suite + 32-case eval benchmark
+pip install -r requirements.txt
+PYTHONPATH=src python evals/run_benchmark.py
+PYTHONPATH=src pytest -q
+
+# 2. Launch FastAPI Web Studio + SSE Streaming + /eval/latest
+PYTHONPATH=src uvicorn hybrid_rag_fastmcp.api:app --host 127.0.0.1 --port 8000
+
+# 3. Or run via Docker
+docker build -t hybrid-rag-fastmcp .
+docker run -p 8000:8000 -e GEMINI_API_KEY="$GEMINI_API_KEY" hybrid-rag-fastmcp
 ```
 
-### Run FastAPI REST + SSE Server
+---
 
-```bash
-uvicorn hybrid_rag_fastmcp.api:app --host 127.0.0.1 --port 8080
-# Open http://127.0.0.1:8080 for the interactive 5-tab Web Studio
-```
+## What I Would Do With Two More Weeks
 
-Key endpoints:
-- `GET /` — Standalone Web Studio UI (Retrieval, Faithfulness, SLA Router, State Graph, Pydantic Contracts)
-- `GET /health`
-- `POST /rag/query` & `POST /rag/stream` (Server-Sent Events)
-- `POST /rag/ingest`
-- `POST /contracts/validate`
-- `POST /guardrails/scan`
-- `POST /eval/faithfulness`
-- `POST /router/select`
-- `POST /graph/run`
-
-### Run FastMCP Server
-
-```bash
-python -m hybrid_rag_fastmcp.mcp_server --demo
-# Or launch over stdio for MCP clients:
-python -m hybrid_rag_fastmcp.mcp_server
-```
+1. Replace the in-memory `HybridIndex` with `pgvector` (HNSW dense embeddings) + PostgreSQL full-text `tsvector` GIN indexes backed by atomic ingestion workers.
+2. Swap the lightweight Stage-2 proximity heuristic for an ONNX-quantized `bge-reranker-base` cross-encoder microservice with batched GPU inference and strict latency budgets.
+3. Export OpenTelemetry (`trace_id` / span durations) directly to Arize Phoenix for automated drift alerting on live production traffic.
