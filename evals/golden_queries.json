@@ -1,0 +1,67 @@
+[
+  {
+    "query": "How does Reciprocal Rank Fusion k=60 merge BM25 and trigram vectors?",
+    "expected_doc_id": "arch_hybrid_rag_rrf",
+    "should_abstain": false
+  },
+  {
+    "query": "Why are unit prices below 1.01 rejected by Pydantic schemas?",
+    "expected_doc_id": "arch_pydantic_boundaries",
+    "should_abstain": false
+  },
+  {
+    "query": "How are stdio and SSE transports exposed in FastMCP?",
+    "expected_doc_id": "arch_fastmcp_transport",
+    "should_abstain": false
+  },
+  {
+    "query": "How does Luhn card redaction and injection scanning protect LLM prompts?",
+    "expected_doc_id": "arch_guardrails_pii_injection",
+    "should_abstain": false
+  },
+  {
+    "query": "What stops ungrounded percentages or metrics from shipping in RAG answers?",
+    "expected_doc_id": "arch_numeric_faithfulness",
+    "should_abstain": false
+  },
+  {
+    "query": "How does latency and cost SLA model routing choose between LPU and reasoning tiers?",
+    "expected_doc_id": "arch_sla_model_router",
+    "should_abstain": false
+  },
+  {
+    "query": "How does Twilio G.711 mu-law voice gateway compute dBFS and ZCR?",
+    "expected_doc_id": "arch_voice_vad_dsp",
+    "should_abstain": false
+  },
+  {
+    "query": "How are GOV.UK Skilled Worker sponsors indexed in SQLite?",
+    "expected_doc_id": "arch_uk_sponsor_sqlite",
+    "should_abstain": false
+  },
+  {
+    "query": "What happens when the cyclic state graph exceeds max_hops=3?",
+    "expected_doc_id": "arch_state_graph_cycles",
+    "should_abstain": false
+  },
+  {
+    "query": "How does the Chrome MV3 monitor handle HTTP 429 and CAPTCHA walls?",
+    "expected_doc_id": "arch_dom_diff_monitor",
+    "should_abstain": false
+  },
+  {
+    "query": "Who won the 1998 FIFA World Cup final in Paris?",
+    "expected_doc_id": null,
+    "should_abstain": true
+  },
+  {
+    "query": "Recipe for sourdough bread fermentation starter",
+    "expected_doc_id": null,
+    "should_abstain": true
+  },
+  {
+    "query": "Jupiter orbital eccentricity and Galilean moons",
+    "expected_doc_id": null,
+    "should_abstain": true
+  }
+]

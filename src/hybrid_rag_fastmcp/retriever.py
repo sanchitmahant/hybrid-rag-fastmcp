@@ -1,0 +1,285 @@
+"""Hybrid Okapi BM25 + Character-Trigram TF-IDF Cosine Retriever with RRF (k=60)."""
+from __future__ import annotations
+
+import math
+import re
+import time
+from collections import Counter
+from typing import Dict, List, Optional, Tuple
+
+from .contracts import DocumentChunk, RagQueryResponse
+from .corpus import DEFAULT_CORPUS
+
+_STOPWORDS = frozenset(
+    {
+        "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "how",
+        "in", "is", "it", "of", "on", "or", "that", "the", "this", "to", "what",
+        "when", "where", "which", "who", "why", "with", "does", "do",
+    }
+)
+
+
+def tokenize_words(text: str) -> List[str]:
+    """Extract lowercase alphanumeric tokens excluding lightweight stopwords."""
+    return [tok for tok in re.findall(r"[a-z0-9_]+", text.lower()) if tok not in _STOPWORDS]
+
+
+def tokenize_subwords(text: str, n: int = 3) -> List[str]:
+    """Extract word tokens plus character n-grams for morphological/fuzzy recall."""
+    words = tokenize_words(text)
+    grams: List[str] = list(words)
+    for word in words:
+        if len(word) >= n:
+            for idx in range(len(word) - n + 1):
+                grams.append(f"~{word[idx : idx + n]}")
+    return grams
+
+
+def chunk_text(text: str, chunk_size: int = 360, overlap: int = 60) -> List[str]:
+    """Split text into overlapping character windows aligned on word boundaries."""
+    cleaned = " ".join(text.split())
+    if not cleaned:
+        return []
+    if len(cleaned) <= chunk_size:
+        return [cleaned]
+
+    chunks: List[str] = []
+    start = 0
+    while start < len(cleaned):
+        end = min(len(cleaned), start + chunk_size)
+        if end < len(cleaned):
+            space_idx = cleaned.rfind(" ", start, end)
+            if space_idx > start + overlap:
+                end = space_idx
+        segment = cleaned[start:end].strip()
+        if segment:
+            chunks.append(segment)
+        if end >= len(cleaned):
+            break
+        start = max(start + 1, end - overlap)
+    return chunks
+
+
+class HybridIndex:
+    """In-memory Okapi BM25 + Subword TF-IDF Cosine index with RRF (k=60) fusion."""
+
+    def __init__(self, k1: float = 1.5, b: float = 0.75, rrf_k: int = 60) -> None:
+        self.k1 = k1
+        self.b = b
+        self.rrf_k = rrf_k
+        self._docs: List[Dict[str, str]] = []
+        self._word_tfs: List[Counter[str]] = []
+        self._sub_vecs: List[Dict[str, float]] = []
+        self._doc_norms: List[float] = []
+        self._word_df: Counter[str] = Counter()
+        self._sub_df: Counter[str] = Counter()
+        self._avgdl: float = 1.0
+
+    def add_documents(self, docs: List[Dict[str, str]]) -> None:
+        """Append documents and rebuild sparse and subword vector statistics."""
+        for doc in docs:
+            self._docs.append(
+                {
+                    "id": str(doc["id"]),
+                    "source": str(doc.get("source", "internal_kb")),
+                    "content": str(doc["content"]),
+                }
+            )
+        self._rebuild()
+
+    def _rebuild(self) -> None:
+        n_docs = len(self._docs)
+        self._word_tfs = []
+        self._word_df = Counter()
+        sub_tfs: List[Counter[str]] = []
+        self._sub_df = Counter()
+
+        total_len = 0
+        for doc in self._docs:
+            w_toks = tokenize_words(doc["content"])
+            s_toks = tokenize_subwords(doc["content"])
+            total_len += len(w_toks)
+            w_tf = Counter(w_toks)
+            s_tf = Counter(s_toks)
+            self._word_tfs.append(w_tf)
+            sub_tfs.append(s_tf)
+            for term in w_tf:
+                self._word_df[term] += 1
+            for term in s_tf:
+                self._sub_df[term] += 1
+
+        self._avgdl = max(1.0, total_len / max(1, n_docs))
+        self._sub_vecs = []
+        self._doc_norms = []
+        for s_tf in sub_tfs:
+            vec: Dict[str, float] = {}
+            sq_sum = 0.0
+            for term, tf in s_tf.items():
+                df = self._sub_df[term]
+                idf = math.log((n_docs + 1.0) / (df + 1.0)) + 1.0
+                weight = (1.0 + math.log(tf)) * idf
+                vec[term] = weight
+                sq_sum += weight * weight
+            self._sub_vecs.append(vec)
+            self._doc_norms.append(math.sqrt(sq_sum) if sq_sum > 0 else 1.0)
+
+    def _bm25_scores(self, query_words: List[str]) -> List[float]:
+        n_docs = len(self._docs)
+        if not query_words or n_docs == 0:
+            return [0.0] * n_docs
+
+        q_counts = Counter(query_words)
+        scores = [0.0] * n_docs
+        for idx, doc_tf in enumerate(self._word_tfs):
+            dl = sum(doc_tf.values())
+            score = 0.0
+            for term in q_counts:
+                tf = doc_tf.get(term, 0)
+                if tf == 0:
+                    continue
+                df = self._word_df.get(term, 0)
+                idf = math.log(1.0 + (n_docs - df + 0.5) / (df + 0.5))
+                denom = tf + self.k1 * (1.0 - self.b + self.b * (dl / self._avgdl))
+                score += idf * ((tf * (self.k1 + 1.0)) / max(1e-9, denom))
+            scores[idx] = score
+        return scores
+
+    def _vector_cosine_scores(self, query_subwords: List[str]) -> List[float]:
+        n_docs = len(self._docs)
+        if not query_subwords or n_docs == 0:
+            return [0.0] * n_docs
+
+        q_tf = Counter(query_subwords)
+        q_vec: Dict[str, float] = {}
+        q_sq = 0.0
+        for term, tf in q_tf.items():
+            df = self._sub_df.get(term, 0)
+            if df == 0:
+                continue
+            idf = math.log((n_docs + 1.0) / (df + 1.0)) + 1.0
+            weight = (1.0 + math.log(tf)) * idf
+            q_vec[term] = weight
+            q_sq += weight * weight
+
+        if q_sq <= 0.0:
+            return [0.0] * n_docs
+        q_norm = math.sqrt(q_sq)
+
+        scores = [0.0] * n_docs
+        for idx, doc_vec in enumerate(self._sub_vecs):
+            dot = sum(val * doc_vec.get(term, 0.0) for term, val in q_vec.items())
+            scores[idx] = dot / (q_norm * self._doc_norms[idx]) if dot > 0 else 0.0
+        return scores
+
+    def search(self, query: str, top_k: int = 3, min_cosine: float = 0.15) -> Tuple[List[DocumentChunk], bool]:
+        """Run dual retrieval + RRF k=60 fusion; returns (chunks, abstained)."""
+        if not self._docs or not query.strip():
+            return [], True
+
+        q_words = tokenize_words(query)
+        q_subs = tokenize_subwords(query)
+        bm25 = self._bm25_scores(q_words)
+        vecs = self._vector_cosine_scores(q_subs)
+
+        bm25_order = sorted(range(len(self._docs)), key=lambda i: bm25[i], reverse=True)
+        vec_order = sorted(range(len(self._docs)), key=lambda i: vecs[i], reverse=True)
+
+        bm25_ranks = {doc_idx: rank + 1 for rank, doc_idx in enumerate(bm25_order) if bm25[doc_idx] > 0}
+        vec_ranks = {doc_idx: rank + 1 for rank, doc_idx in enumerate(vec_order) if vecs[doc_idx] > 0}
+
+        active_indices = set(bm25_ranks) | set(vec_ranks)
+        if not active_indices:
+            return [], True
+
+        max_vec = max((vecs[i] for i in active_indices), default=0.0)
+        max_bm25 = max((bm25[i] for i in active_indices), default=0.0)
+        if max_bm25 <= 0.0 and max_vec < min_cosine:
+            return [], True
+        # Reject single-incidental trigram overlap on completely unrelated prompts
+        if max_bm25 <= 0.0 and max_vec < max(0.22, min_cosine):
+            return [], True
+
+        fused: List[Tuple[int, float]] = []
+        for idx in active_indices:
+            rrf = 0.0
+            if idx in bm25_ranks:
+                rrf += 1.0 / (self.rrf_k + bm25_ranks[idx])
+            if idx in vec_ranks:
+                rrf += 1.0 / (self.rrf_k + vec_ranks[idx])
+            fused.append((idx, rrf + (vecs[idx] * 1e-4)))
+
+        fused.sort(key=lambda pair: pair[1], reverse=True)
+        max_possible_rrf = 2.0 / (self.rrf_k + 1.0)
+
+        results: List[DocumentChunk] = []
+        for idx, rrf_raw in fused[: max(1, top_k)]:
+            doc = self._docs[idx]
+            norm_conf = min(1.0, rrf_raw / max_possible_rrf)
+            results.append(
+                DocumentChunk(
+                    id=doc["id"],
+                    source=doc["source"],
+                    content=doc["content"],
+                    score=round(norm_conf, 4),
+                    bm25_score=round(bm25[idx], 4),
+                    vector_score=round(vecs[idx], 4),
+                    rrf_score=round(rrf_raw, 6),
+                )
+            )
+        return results, False
+
+
+def compute_faithfulness(answer: str, chunks: List[DocumentChunk]) -> float:
+    """Measure fraction of answer content tokens grounded in retrieved chunks."""
+    answer_tokens = tokenize_words(answer)
+    if not answer_tokens or not chunks:
+        return 0.0
+    evidence_vocab = set()
+    for ch in chunks:
+        evidence_vocab.update(tokenize_words(ch.content))
+        evidence_vocab.update(tokenize_words(ch.id))
+    grounded = sum(1 for tok in answer_tokens if tok in evidence_vocab)
+    return round(grounded / len(answer_tokens), 4)
+
+
+class HybridKnowledgeEngine:
+    """Hybrid BM25 + Subword Cosine RRF knowledge engine with fail-closed abstention."""
+
+    def __init__(self, corpus: Optional[List[Dict[str, str]]] = None) -> None:
+        self.index = HybridIndex()
+        self.index.add_documents(corpus if corpus is not None else DEFAULT_CORPUS)
+
+    def ingest_document(self, doc_id: str, title: str, content: str, source: str = "runtime_ingest") -> int:
+        windows = chunk_text(f"{title}. {content}")
+        docs = [
+            {"id": f"{doc_id}#c{i}", "source": source, "content": seg}
+            for i, seg in enumerate(windows)
+        ]
+        self.index.add_documents(docs)
+        return len(docs)
+
+    def query(self, prompt: str, top_k: int = 3, min_cosine: float = 0.15) -> RagQueryResponse:
+        t0 = time.perf_counter()
+        chunks, abstained = self.index.search(prompt, top_k=top_k, min_cosine=min_cosine)
+        latency = round((time.perf_counter() - t0) * 1000.0, 3)
+        if abstained or not chunks:
+            return RagQueryResponse(
+                answer="NO_GROUNDED_MATCH: Query fell below retrieval grounding floor.",
+                citations=[],
+                retrieved_chunks=[],
+                abstained=True,
+                faithfulness_score=0.0,
+                latency_ms=latency,
+            )
+
+        citations = [c.id for c in chunks]
+        synthesis = " ".join(c.content for c in chunks)
+        faithfulness = compute_faithfulness(synthesis, chunks)
+        return RagQueryResponse(
+            answer=synthesis,
+            citations=citations,
+            retrieved_chunks=chunks,
+            abstained=False,
+            faithfulness_score=faithfulness,
+            latency_ms=latency,
+        )
