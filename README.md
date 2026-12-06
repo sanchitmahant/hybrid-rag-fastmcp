@@ -1,5 +1,10 @@
 # Hybrid RAG, Guardrails & FastMCP Microservice
 
+<p align="center"><a href="https://sanchitkaushal.com/apps/hybrid-rag-studio/"><img src="https://img.shields.io/badge/RUN_LIVE_DEMO-Interactive_Studio-10b981?style=for-the-badge" alt="Live Demo"/></a></p>
+
+<p align="center"><img src="./assets/demo.gif" alt="hybrid-rag-fastmcp interactive walkthrough" width="100%"/></p>
+
+
 Production-style Python service combining **Okapi BM25**, **character-trigram TF-IDF cosine similarity**, and **Reciprocal Rank Fusion (`k=60`)** with fail-closed out-of-domain abstention, Pydantic v2 contract enforcement, prompt-injection/PII guardrails, numeric faithfulness evaluation, a bounded cyclic state graph, and a Model Context Protocol (**FastMCP**) server.
 
 ## Architecture
